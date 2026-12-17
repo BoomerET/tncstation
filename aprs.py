@@ -19,7 +19,8 @@ Other APRS packet types (status, messages, objects, weather,
 telemetry, etc.) are not decoded as positions.
 
 Mic-E position decoding extracts latitude, longitude, symbol table,
-symbol code, and the remaining raw comment. Optional Mic-E
+symbol code, the remaining raw comment, and which Kenwood radio sent it
+(see _KENWOOD_MICE_RADIOS). Optional Mic-E
 speed/course, altitude, telemetry, status, and DAO precision
 extensions are not decoded into separate fields. DAO refinements
 are not applied to the returned coordinates.
@@ -67,7 +68,7 @@ import math
 import re
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -84,8 +85,10 @@ class AprsPosition:
     UTC/local depending on their trailing letter, so turning them into
     an actual datetime needs a caller-supplied "as of" reference point
     this module doesn't have. ``comment`` is whatever free text
-    followed the symbol code, verbatim. ``raw`` keeps the original
-    payload text for debugging.
+    followed the symbol code, verbatim except that a Kenwood radio's
+    Mic-E type code is removed; ``device`` names that radio (e.g.
+    "Kenwood TH-D75"), else None. ``raw`` keeps the original payload
+    text for debugging.
     """
 
     latitude: float
@@ -95,6 +98,7 @@ class AprsPosition:
     comment: str
     timestamp: Optional[str]
     raw: str
+    device: Optional[str] = None
 
 
 def _decode_latitude(digits: str, direction: str) -> float:
@@ -305,6 +309,39 @@ def _mice_destination_digits(destination: str) -> Optional[str]:
 
     return "".join(digits)
 
+
+# Kenwood radios mark their Mic-E comment with a type code: a first
+# character and, on all but the oldest, a last one -- a TH-D75 with no
+# comment sends just ">&". From the APRS device identification database,
+# https://github.com/aprsorg/aprs-deviceid ("micelegacy", CC BY-SA 2.0).
+_KENWOOD_MICE_RADIOS = {
+    (">", ""): "Kenwood TH-D7",
+    (">", "="): "Kenwood TH-D72",
+    (">", "^"): "Kenwood TH-D74",
+    (">", "&"): "Kenwood TH-D75",
+    ("]", ""): "Kenwood TM-D700",
+    ("]", "="): "Kenwood TM-D710",
+    ("]", "&"): "Kenwood TM-D750",
+}
+
+
+def _split_kenwood_code(comment: str) -> Tuple[str, Optional[str]]:
+    """
+    Split a Mic-E comment into (comment without the code, radio name).
+    A comment without a Kenwood code comes back unchanged, with None.
+    """
+    prefix, rest = comment[:1], comment[1:].rstrip()  # some end in a CR
+
+    radio = _KENWOOD_MICE_RADIOS.get((prefix, rest[-1:])) if rest else None
+    if radio is not None:
+        return rest[:-1], radio
+
+    radio = _KENWOOD_MICE_RADIOS.get((prefix, ""))
+    if radio is not None:
+        return rest, radio
+    return comment, None
+
+
 def _decode_mice_position(
     payload: str,
     destination: str,
@@ -419,15 +456,18 @@ def _decode_mice_position(
     if destination[5].upper() in "PQRSTUVWXYZ":
         longitude = -longitude
 
+    comment, device = _split_kenwood_code(payload[9:])
+
     # Mic-E symbol code and symbol table occupy bytes 7 and 8.
     return AprsPosition(
         latitude=latitude,
         longitude=longitude,
         symbol_table=payload[8],
         symbol_code=payload[7],
-        comment=payload[9:],
+        comment=comment,
         timestamp=None,
         raw=payload,
+        device=device,
     )
 
 # A tracker without a GPS fix often reports 0 N, 0 E ("Null Island",

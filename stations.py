@@ -90,6 +90,9 @@ class Station:
     # digipeater had repeated it (no "*" in the path). None: only ever
     # heard through digipeaters (or iGated) so far.
     last_direct: Optional[float] = None
+    # The radio that sent the latest position, when its packet says
+    # (aprs.AprsPosition.device: Kenwoods, for now), else None.
+    device: Optional[str] = None
 
 @dataclass(frozen=True)
 class MapObject:
@@ -251,6 +254,7 @@ class StationTracker:
             weather=weather,
             weather_at=weather_at,
             last_direct=last_direct,
+            device=position.device,
         )
 
         self._stations[packet.source] = station

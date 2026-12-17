@@ -360,6 +360,11 @@ seconds, or `null`); this station's own callsign is always `null`,
 since a KISS TNC hands our own transmissions back. The packet log and
 the station details panel label such packets "direct" too.
 
+**Radio.** The same three endpoints carry `device`: the radio that sent
+the latest position, or `null`. Only Kenwoods in Mic-E are recognized so
+far, by the type code around their comment (a TH-D75 sends `>comment&`),
+which is removed from `comment`.
+
 Milestone 7 (APRS mapping). `GET /map` serves a third self-contained
 page: a live map, built with [Leaflet](https://leafletjs.com/) and
 OpenStreetMap tiles (both loaded from `cdnjs.cloudflare.com` by the

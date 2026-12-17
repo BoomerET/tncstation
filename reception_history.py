@@ -526,7 +526,8 @@ class ReceptionHistory:
             entry.update(
                 latitude=pos.latitude, longitude=pos.longitude,
                 symbol_table=pos.symbol_table, symbol_code=pos.symbol_code,
-                comment=pos.comment.strip(), last_heard=received_at,
+                comment=pos.comment.strip(), device=pos.device,
+                last_heard=received_at,
             )
             track = entry["track"]
             if not track or track[-1][0] != pos.latitude \

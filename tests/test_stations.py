@@ -31,6 +31,15 @@ def _control_packet(source, frame_type):
 
 
 class StationTrackerTests(unittest.TestCase):
+    def test_kenwood_radio_is_named(self):
+        packet = Packet(
+            source="N5BA-7", destination="S3QS2V", digipeaters=(), port=2,
+            payload="`|SFl#)Y\\>&", raw="", frame_type="UI",
+        )
+        station = StationTracker().update(packet, now=1000.0)
+        self.assertEqual(station.device, "Kenwood TH-D75")
+        self.assertEqual(station.comment, "")
+
     def test_position_packet_creates_station(self):
         tracker = StationTracker()
 

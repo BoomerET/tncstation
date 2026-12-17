@@ -279,6 +279,36 @@ class ParsePositionMicETests(unittest.TestCase):
         self.assertEqual(position.symbol_code, "-")
         self.assertEqual(position.raw, payload)
 
+    def test_mice_kenwood_type_codes(self):
+        """The radio's type code is named, not shown as a comment."""
+        for text, comment, device in (
+            (">&", "", "Kenwood TH-D75"),           # no comment set
+            (">&\r", "", "Kenwood TH-D75"),
+            (">On the air&", "On the air", "Kenwood TH-D75"),
+            (">Hi^", "Hi", "Kenwood TH-D74"),
+            (">Hi=", "Hi", "Kenwood TH-D72"),
+            (">Hi", "Hi", "Kenwood TH-D7"),
+            (">", "", "Kenwood TH-D7"),
+            ("]Hi=", "Hi", "Kenwood TM-D710"),
+            ("]Hi&", "Hi", "Kenwood TM-D750"),
+            ("]Hi", "Hi", "Kenwood TM-D700"),
+            # Not Kenwood codes: left alone.
+            ("", "", None),
+            ("&", "&", None),
+            ("R&D > R&", "R&D > R&", None),
+            ('`"5s}!DCARES_%', '`"5s}!DCARES_%', None),
+        ):
+            with self.subTest(text=text):
+                payload = "`|SFl#)>/" + text
+                position = parse_position(payload, destination="S3QS2V")
+                self.assertEqual(position.comment, comment)
+                self.assertEqual(position.device, device)
+                self.assertEqual(position.raw, payload)
+
+        # Only Mic-E has these codes; the same text elsewhere is a comment.
+        position = parse_position("!4903.50N/07201.75W->&")
+        self.assertEqual((position.comment, position.device), (">&", None))
+
     def test_mice_requires_destination(self):
         payload = '`|SFl#)>/`"5s}!DCARES_%'
 

@@ -542,6 +542,7 @@
     html += station.latitude.toFixed(5) + ", " + station.longitude.toFixed(5) + "<br>";
     var comment = displayComment(station);
     if (comment) html += escapeHtml(comment) + "<br>";
+    if (station.device) html += escapeHtml(station.device) + "<br>";
     html += weatherHtml(station);
     html += "symbol: " + escapeHtml(station.symbol_table) + escapeHtml(station.symbol_code) + "<br>";
     html += "heard " + relativeTime(station.last_heard) +
@@ -618,6 +619,7 @@
       detail("Longitude", Number(station.longitude).toFixed(5));
       detail("Symbol", station.symbol_table + station.symbol_code);
       detail("Comment", displayComment(station) || "(none)");
+      if (station.device) detail("Radio", station.device);
 
       if (station.weather) {
         var wxLines = weatherLines(station.weather);
@@ -1064,6 +1066,7 @@
       "last heard " + escapeHtml(relativeTime(s.last_heard)) + "<br>" +
       s.latitude.toFixed(5) + ", " + s.longitude.toFixed(5) + "<br>" +
       (s.comment ? escapeHtml(s.comment) + "<br>" : "") +
+      (s.device ? escapeHtml(s.device) + "<br>" : "") +
       s.reports + " position report" + (s.reports === 1 ? "" : "s") +
       " in " + escapeHtml(periodText()) + "<br>" +
       escapeHtml(directLine(s, false)) + "<br>" +
