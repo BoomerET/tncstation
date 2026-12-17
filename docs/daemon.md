@@ -37,6 +37,7 @@ defaults:
 | `--beacon-interval` | `TNCSTATION_BEACON_INTERVAL` | `30` minutes (min 10) |
 | `--beacon` | `TNCSTATION_BEACON=1` | *(off)* |
 | `--watchdog-minutes` | `TNCSTATION_WATCHDOG_MINUTES` | `30` (`0` = off, min 5) |
+| `--tnc-reset-minutes` | `TNCSTATION_TNC_RESET_MINUTES` | `10` (`0` = off, min 5; OpenTNC in KISS mode only) |
 | `--auto-retry` | `TNCSTATION_AUTO_RETRY=1` | *(off)* |
 | `--ntfy-url` | `TNCSTATION_NTFY_URL` | *(off)* |
 | `--ntfy-topic` | `TNCSTATION_NTFY_TOPIC` | *(off)* |
@@ -79,6 +80,13 @@ when only this station's own callsigns (any SSID of `--callsign`,
 e.g. a handheld) have been heard -- the symptom of a desensed
 receiver or a digipeater outage. It logs once on entering the alert
 and once on recovery.
+
+With an OpenTNC in KISS mode, the daemon also restarts the TNC after
+`--tnc-reset-minutes` with no other station heard, at most every 30
+minutes, because its receiver can lock up. The dashboard's "Automatic
+TNC reset" switch and minutes box change this while running; like the
+other dashboard switches, they go back to the `.env` setting when the
+daemon restarts.
 
 Automatic resend (`--auto-retry`, or the dashboard toggle) resends a
 message that hasn't been acknowledged, reusing its message ID: first

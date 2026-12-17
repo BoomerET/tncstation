@@ -43,6 +43,20 @@
         on the map in the last hour &middot;
         <span id="stationDetail">Loading...</span></div>
     </div>
+    <div class="cardRow" id="tncResetRow" hidden>
+      <span class="cardRowLabel">Automatic TNC reset</span>
+      <span></span>
+      <label class="autoAckToggle">
+        <input id="tncResetToggle" type="checkbox">
+        <span>Restart the TNC when nothing is heard (its receiver can lock up)</span>
+      </label>
+      <form id="tncResetForm" class="setupForm">
+        <label for="tncResetMinutes">Quiet minutes before a reset</label>
+        <input id="tncResetMinutes" type="number" min="5" step="1" required>
+        <button class="action" id="tncResetSaveBtn" type="submit">Save</button>
+      </form>
+      <div class="sub" id="tncResetStatus" role="status" aria-live="polite"></div>
+    </div>
     <div class="cardRow" id="beaconRow">
       <span class="cardRowLabel">Position beacon</span>
       <button class="action" id="beaconNowBtn" type="button">Beacon now</button>

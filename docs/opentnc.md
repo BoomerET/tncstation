@@ -162,7 +162,9 @@ Tested on the station: it looks after itself.
   puts it in KISS mode again -- at most every 30 minutes. The log says
   "reset the OpenTNC", and a phone notification goes out if the
   `watchdog` event is on. On a quiet channel that's just a harmless
-  few-second reset now and then; set it to 0 to turn it off.
+  few-second reset now and then. To turn it off or change the minutes,
+  use "Automatic TNC reset" on the dashboard (until the daemon restarts)
+  or set `TNCSTATION_TNC_RESET_MINUTES` in `.env` (0 = off) to keep it.
 - **It hears nothing and the packet log shows only your own beacons:**
   the OpenTNC is at `cmd:` rather than in KISS -- our frames come back
   as the command line's echo. Unplug and replug it, and please report

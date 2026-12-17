@@ -37,6 +37,7 @@ why multi-device support isn't in scope yet.
 import argparse
 import dataclasses
 import json
+import math
 import logging
 import os
 import signal
@@ -178,10 +179,15 @@ class KAMDaemon:
 
         # Reset a TNC that can be rebooted from here (the OpenTNC, whose
         # receiver can lock up) after this long with nothing heard; at
-        # most once per TNC_RESET_MIN_INTERVAL. 0 disables.
+        # most once per TNC_RESET_MIN_INTERVAL. 0 starts with it off;
+        # the dashboard can switch it and change the minutes while
+        # running (tnc.reset_set). Both are guarded by _stats_lock.
         if tnc_reset_minutes and tnc_reset_minutes < 5:
             raise ValueError("TNC reset threshold must be 0 or >= 5 minutes")
-        self._tnc_reset_seconds = float(tnc_reset_minutes or 0) * 60
+        self._tnc_reset_enabled = bool(tnc_reset_minutes)
+        self._tnc_reset_seconds = float(
+            tnc_reset_minutes or self.TNC_RESET_DEFAULT_MINUTES
+        ) * 60
         self._tnc_resets = 0
         self._last_tnc_reset_at: Optional[float] = None
 
@@ -434,6 +440,8 @@ class KAMDaemon:
             "aprs.beacon_enable": self._m_aprs_beacon_enable,
             "aprs.beacon_disable": self._m_aprs_beacon_disable,
             "aprs.beacon_now": self._m_aprs_beacon_now,
+            "tnc.reset_status": self._m_tnc_reset_status,
+            "tnc.reset_set": self._m_tnc_reset_set,
             "aprs.retry_status": self._m_aprs_retry_status,
             "aprs.retry_enable": self._m_aprs_retry_enable,
             "aprs.retry_disable": self._m_aprs_retry_disable,
@@ -545,12 +553,7 @@ class KAMDaemon:
                 "rate_5m": round(packets_last_5m / 5.0, 2),
                 "activity_history": activity_history,
                 "watchdog": self._watchdog_snapshot(),
-                "tnc_reset_enabled": bool(
-                    self._tnc_reset_seconds
-                    and getattr(self.kam, "RESET_SUPPORTED", False)
-                ),
-                "tnc_resets": self._tnc_resets,
-                "last_tnc_reset_at": self._last_tnc_reset_at,
+                **self._m_tnc_reset_status({}),
             },
         }
 
@@ -623,12 +626,26 @@ class KAMDaemon:
                 f"Nothing heard for {minutes} min. Check the radio: "
                 "frequency (144.390), volume, squelch, the audio cable, "
                 "and nearby noise sources."
-                + (" An OpenTNC whose receiver locked up is reset "
-                   "automatically (TNCSTATION_TNC_RESET_MINUTES); if that's "
-                   "off, unplug and replug it."
-                   if getattr(self.kam, "RESET_SUPPORTED", False) else "")
+                + self._tnc_reset_hint()
             ),
         }
+
+    def _tnc_reset_hint(self) -> str:
+        """What the "nothing heard" alert says about a locked-up TNC."""
+        reset = self._m_tnc_reset_status({})
+        if not reset["tnc_reset_supported"]:
+            return ""
+        if reset["tnc_reset_enabled"]:
+            return (
+                f" In case its receiver locked up, the {self.kam.MODEL} is "
+                f"reset automatically after {reset['tnc_reset_minutes']:g} "
+                "quiet min."
+            )
+        return (
+            f" The {self.kam.MODEL}'s receiver can also lock up, and "
+            "automatic reset is off: turn it on from the dashboard, or "
+            "unplug and replug it."
+        )
 
     def _backup_loop(self) -> None:
         """Check once a minute whether a history backup is due."""
@@ -661,6 +678,61 @@ class KAMDaemon:
     # that's really quiet, a reset every half hour costs a few seconds.
     TNC_RESET_MIN_INTERVAL = 1800
 
+    # Used when the daemon starts with resets off (0) and they're turned
+    # on later without saying how many minutes.
+    TNC_RESET_DEFAULT_MINUTES = 10
+
+    def _m_tnc_reset_status(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """Automatic TNC reset settings and count (also in status)."""
+        supported = bool(getattr(self.kam, "RESET_SUPPORTED", False))
+        with self._stats_lock:
+            return {
+                "tnc_reset_supported": supported,
+                "tnc_reset_enabled": supported and self._tnc_reset_enabled,
+                "tnc_reset_minutes": self._tnc_reset_seconds / 60,
+                "tnc_resets": self._tnc_resets,
+                "last_tnc_reset_at": self._last_tnc_reset_at,
+            }
+
+    def _m_tnc_reset_set(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Change automatic resets while running: "enabled" and/or
+        "minutes". Lasts until the daemon restarts, like the other
+        dashboard switches; .env has the permanent setting.
+        """
+        enabled = params.get("enabled")
+        minutes = params.get("minutes")
+
+        if enabled is None and minutes is None:
+            raise ValueError("Give 'enabled', 'minutes' or both")
+        if enabled is not None and not isinstance(enabled, bool):
+            raise ValueError("'enabled' must be true or false")
+        if minutes is not None and (
+            isinstance(minutes, bool)
+            or not isinstance(minutes, (int, float))
+            or not math.isfinite(minutes)
+            or minutes < 5
+        ):
+            raise ValueError("TNC reset minutes must be a number, at least 5")
+        if not getattr(self.kam, "RESET_SUPPORTED", False):
+            raise ValueError(
+                f"The {self.kam.MODEL} can't be reset from here in this mode"
+            )
+
+        with self._stats_lock:
+            if minutes is not None:
+                self._tnc_reset_seconds = float(minutes) * 60
+            if enabled is not None:
+                self._tnc_reset_enabled = enabled
+
+        status = self._m_tnc_reset_status({})
+        logger.info(
+            "Automatic TNC reset %s (after %g quiet min)",
+            "on" if status["tnc_reset_enabled"] else "off",
+            status["tnc_reset_minutes"],
+        )
+        return status
+
     def _tnc_reset_tick(self, now: Optional[float] = None) -> bool:
         """
         Reset the TNC (OpenTNC: a firmware RESTART) if nothing from other
@@ -668,19 +740,20 @@ class KAMDaemon:
         it reset. Holds the TNC lock throughout, so the monitor thread
         and transmissions just wait.
         """
-        if not self._tnc_reset_seconds:
-            return False
         if not getattr(self.kam, "RESET_SUPPORTED", False):
             return False
         now = time.time() if now is None else now
 
         with self._stats_lock:
+            if not self._tnc_reset_enabled:
+                return False
+            reset_seconds = self._tnc_reset_seconds
             last_other = self._last_other_packet_at
         reference = max(
             last_other if last_other is not None else self._started_at,
             self._last_tnc_reset_at or 0,
         )
-        if now - reference < self._tnc_reset_seconds:
+        if now - reference < reset_seconds:
             return False
         if self._last_tnc_reset_at is not None and \
                 now - self._last_tnc_reset_at < self.TNC_RESET_MIN_INTERVAL:
@@ -3507,7 +3580,8 @@ def main(argv: Optional[list] = None) -> None:
             "OpenTNC: restart it (firmware RESTART) after this many "
             "minutes with nothing heard -- its receiver can lock up. At "
             "most every 30 min; 0 disables (default: "
-            "$TNCSTATION_TNC_RESET_MINUTES, or 10; minimum 5)"
+            "$TNCSTATION_TNC_RESET_MINUTES, or 10; minimum 5). Can also "
+            "be changed from the dashboard."
         ),
     )
 

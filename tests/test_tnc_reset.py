@@ -12,6 +12,7 @@ import opentnc
 from kiss import KISS_EXIT
 from opentnc import OpenTNCKISS
 from test_kiss import FakeOpenTNC
+from test_rest import RestTestCase
 from tnc import TNCError
 from tncstation_daemon import KAMDaemon
 
@@ -109,9 +110,73 @@ class DaemonResetTests(unittest.TestCase):
         self.assertEqual(diag["tnc_resets"], 0)
         self.assertIsNone(diag["last_tnc_reset_at"])
 
+    def test_switch_and_minutes_while_running(self):
+        d = self.daemon(minutes=10)
+        now = time.time()
+        self.heard(d, now - 15 * 60)
+
+        st = d.dispatch("tnc.reset_set", {"enabled": False})
+        self.assertFalse(st["tnc_reset_enabled"])
+        self.assertEqual(st["tnc_reset_minutes"], 10)     # kept while off
+        self.assertFalse(d._tnc_reset_tick(now))
+
+        st = d.dispatch("tnc.reset_set", {"enabled": True, "minutes": 20})
+        self.assertTrue(st["tnc_reset_enabled"])
+        self.assertFalse(d._tnc_reset_tick(now))          # 15 < 20
+        self.assertTrue(d._tnc_reset_tick(now + 6 * 60))
+        diag = d.dispatch("status", {})["diagnostics"]
+        self.assertEqual(diag["tnc_reset_minutes"], 20)
+
+    def test_turned_on_after_starting_off_uses_the_default(self):
+        d = self.daemon(minutes=0)
+        st = d.dispatch("tnc.reset_set", {"enabled": True})
+        self.assertTrue(st["tnc_reset_enabled"])
+        self.assertEqual(st["tnc_reset_minutes"], 10)
+
+    def test_bad_changes_are_refused(self):
+        d = self.daemon()
+        for bad in ({}, {"enabled": "yes"}, {"minutes": 4}, {"minutes": 0},
+                    {"minutes": "20"}, {"minutes": True},
+                    {"minutes": float("nan")},
+                    {"enabled": False, "minutes": 1}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                d.dispatch("tnc.reset_set", bad)
+        st = d.dispatch("tnc.reset_status", {})
+        self.assertTrue(st["tnc_reset_enabled"])          # nothing half-applied
+        self.assertEqual(st["tnc_reset_minutes"], 10)
+
+        with self.assertRaises(ValueError):
+            self.daemon(supported=False).dispatch("tnc.reset_set", {"enabled": True})
+
+    def test_alert_text_follows_the_switch(self):
+        d = self.daemon()
+        later = d._started_at + 3600
+        self.assertIn("after 10 quiet min", d._watchdog_snapshot(later)["message"])
+        d.dispatch("tnc.reset_set", {"enabled": False})
+        self.assertIn("automatic reset is off", d._watchdog_snapshot(later)["message"])
+
     def test_minimum(self):
         with self.assertRaises(ValueError):
             KAMDaemon(make_kam(ScriptedSerial({})), "/tmp/x.sock", tnc_reset_minutes=2)
+
+
+class ResetRestTests(RestTestCase):
+    def test_get_and_post(self):
+        daemon, port = self.start_stack(ScriptedSerial({}))
+        status, payload = self.request(port, "POST", "/tnc/reset", {"enabled": False})
+        self.assertNotEqual(status, 200)                  # KAM-XL: can't
+        self.assertFalse(payload["ok"])
+
+        daemon.kam.RESET_SUPPORTED = True
+        status, payload = self.request(
+            port, "POST", "/tnc/reset", {"enabled": False, "minutes": 45})
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["result"]["tnc_reset_enabled"])
+
+        result = self.request(port, "GET", "/tnc/reset")[1]["result"]
+        self.assertEqual(result["tnc_reset_minutes"], 45)
+        self.assertNotEqual(
+            self.request(port, "POST", "/tnc/reset", {"minutes": 1})[0], 200)
 
 
 if __name__ == "__main__":

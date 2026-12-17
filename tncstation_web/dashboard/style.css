@@ -560,6 +560,9 @@
     font: inherit; font-size: 13px; padding: 4px 6px;
   }
   .setupForm button.action { margin-top: 0; }
+  .cardRow[hidden] { display: none; }
+  #tncResetForm { margin-top: 6px; }
+  #tncResetForm input { flex: 0 0 80px; }
   #setupStatus { margin: 6px 0 10px; line-height: 1.4; }
   #coverageTable { overflow-x: auto; margin-top: 8px; }
   .covTable { border-collapse: collapse; font-size: 12px; min-width: 100%; }

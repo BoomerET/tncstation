@@ -1240,6 +1240,74 @@
     return secs + "s";
   }
 
+  // -- Automatic TNC reset --------------------------------------------
+
+  var tncResetToggle = document.getElementById("tncResetToggle");
+  var tncResetMinutes = document.getElementById("tncResetMinutes");
+  var tncResetSaveBtn = document.getElementById("tncResetSaveBtn");
+  var tncResetStatus = document.getElementById("tncResetStatus");
+  var tncResetShown = "";     // minutes last put in the box by us
+  var tncResetBusy = false;
+
+  // st: /status diagnostics, or what /tnc/reset returns.
+  function showTncReset(st) {
+    if (tncResetBusy) return;
+    document.getElementById("tncResetRow").hidden = !st.tnc_reset_supported;
+    if (!st.tnc_reset_supported) return;
+
+    tncResetToggle.checked = !!st.tnc_reset_enabled;
+    // Leave a number being typed alone; this runs every 15 seconds.
+    if (tncResetMinutes.value === tncResetShown) {
+      tncResetShown = String(st.tnc_reset_minutes);
+      tncResetMinutes.value = tncResetShown;
+    }
+    tncResetStatus.textContent = st.tnc_reset_enabled
+      ? "On: resets after " + st.tnc_reset_minutes +
+        " min with no other station heard, at most every 30 min."
+      : "Off: the TNC is never reset automatically.";
+  }
+
+  async function saveTncReset(change) {
+    var result = null;
+    var problem = "";
+    tncResetBusy = true;
+    tncResetToggle.disabled = tncResetSaveBtn.disabled = true;
+    try {
+      var res = await fetch(authedUrl("/tnc/reset"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(change)
+      });
+      var payload = await res.json();
+      if (payload.ok) {
+        result = payload.result;
+      } else {
+        problem = (payload.error && payload.error.message) || "Unknown error";
+      }
+    } catch (err) {
+      problem = String(err);
+    } finally {
+      tncResetBusy = false;
+      tncResetToggle.disabled = tncResetSaveBtn.disabled = false;
+    }
+    if (result) {
+      if (change.minutes !== undefined) tncResetShown = tncResetMinutes.value;
+      showTncReset(result);
+    } else {
+      if (change.enabled !== undefined) tncResetToggle.checked = !change.enabled;
+      tncResetStatus.textContent = "Could not change automatic reset: " + problem;
+    }
+  }
+
+  tncResetToggle.addEventListener("change", function () {
+    saveTncReset({ enabled: tncResetToggle.checked });
+  });
+
+  document.getElementById("tncResetForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    saveTncReset({ minutes: Number(tncResetMinutes.value) });
+  });
+
   // Automatic TNC resets (OpenTNC receiver lockups) since the daemon
   // started; shown only where the daemon can reset the TNC.
   function tncResetsText(diag) {
@@ -1330,6 +1398,7 @@
       );
 
       if (diag) {
+        showTncReset(diag);
         renderActivityHistory(diag.activity_history);
         // Per-port counts only mean something on a two-port TNC.
         var portCounts = status.radio_ports > 1

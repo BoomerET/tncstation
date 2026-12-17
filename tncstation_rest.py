@@ -392,6 +392,8 @@ ROUTES: Tuple[Tuple[str, "re.Pattern", str], ...] = (
     ("POST", re.compile(r"^/aprs/ack$"), "_h_aprs_ack_set"),
     ("POST", re.compile(r"^/aprs/messages/clear$"), "_h_aprs_clear_messages"),
     ("GET", re.compile(r"^/aprs/beacon$"), "_h_aprs_beacon_status"),
+    ("GET", re.compile(r"^/tnc/reset$"), "_h_tnc_reset_status"),
+    ("POST", re.compile(r"^/tnc/reset$"), "_h_tnc_reset_set"),
     ("GET", re.compile(r"^/aprs/retry$"), "_h_aprs_retry_status"),
     ("POST", re.compile(r"^/aprs/retry$"), "_h_aprs_retry_set"),
     ("POST", re.compile(r"^/aprs/outbox/clear$"), "_h_aprs_outbox_clear"),
@@ -1178,6 +1180,30 @@ class RESTRequestHandler(BaseHTTPRequestHandler):
             confirm_vhf_port2_radio_ready=True,
             confirm_hf_port1_disconnected=True,
             _socket_timeout=30,
+        )
+
+    def _h_tnc_reset_status(
+        self,
+        params: Dict[str, str],
+        query: Dict[str, Any],
+    ) -> None:
+        """Automatic TNC reset settings (no TNC access)."""
+        self._relay("tnc.reset_status")
+
+    def _h_tnc_reset_set(
+        self,
+        params: Dict[str, str],
+        query: Dict[str, Any],
+    ) -> None:
+        """Automatic TNC reset: body {"enabled": true|false, "minutes": N}.
+
+        Either may be left out to keep it as it is. The daemon checks them.
+        """
+        body = self._read_json_body()
+        self._relay(
+            "tnc.reset_set",
+            enabled=body.get("enabled"),
+            minutes=body.get("minutes"),
         )
 
     def _h_aprs_retry_status(

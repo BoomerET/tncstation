@@ -693,6 +693,18 @@ everything else (including digipeaters and iGates) counts as the
 network. Only Port 2 is considered. The dashboard shows a banner
 above the cards while the state is `only_own` or `silent`.
 
+### Automatic TNC reset
+
+- `GET /tnc/reset` -- `tnc_reset_supported` (OpenTNC in KISS mode
+  only), `tnc_reset_enabled`, `tnc_reset_minutes`, `tnc_resets`,
+  `last_tnc_reset_at`. The same fields are in `GET /status` →
+  `diagnostics`.
+- `POST /tnc/reset` `{"enabled": true|false, "minutes": N}` changes
+  either or both (minimum 5 minutes) until the daemon restarts;
+  `TNCSTATION_TNC_RESET_MINUTES` is the permanent setting. If the
+  station has already been quiet that long, the TNC is reset at the
+  next check (within 30 seconds).
+
 ### Conversations, saved sent messages, automatic resend
 
 - With `--history-db`, `GET /aprs/outbox` messages are saved to the
