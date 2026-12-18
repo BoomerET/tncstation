@@ -83,7 +83,8 @@ and once on recovery.
 
 With an OpenTNC in KISS mode, the daemon also restarts the TNC after
 `--tnc-reset-minutes` with no other station heard, at most every 30
-minutes, because its receiver can lock up. The dashboard's "Automatic
+minutes, because on firmware before 7.1 its receiver can lock up
+(fixed in 7.1 and later, where you can set it to 0). The dashboard's "Automatic
 TNC reset" switch and minutes box change this while running; like the
 other dashboard switches, they go back to the `.env` setting when the
 daemon restarts.

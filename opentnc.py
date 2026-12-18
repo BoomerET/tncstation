@@ -639,7 +639,8 @@ class OpenTNCKISS(KISSTNC):
     # carry on. A power cycle cures it, and so does RESTART at cmd:
     # (a firmware reboot, now that no saved KISS ON turns it into a
     # KISS entry). The daemon calls reset_tnc() when nothing has been
-    # heard for a while.
+    # heard for a while. Firmware 7.1 and later fixed the lockup; the
+    # reset is kept for boards still on older firmware.
 
     RESET_SUPPORTED = True
     # Seconds: how long the USB port may take to vanish and come back.

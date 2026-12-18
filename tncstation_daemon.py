@@ -3578,8 +3578,9 @@ def main(argv: Optional[list] = None) -> None:
         default=float(os.environ.get("TNCSTATION_TNC_RESET_MINUTES", "10")),
         help=(
             "OpenTNC: restart it (firmware RESTART) after this many "
-            "minutes with nothing heard -- its receiver can lock up. At "
-            "most every 30 min; 0 disables (default: "
+            "minutes with nothing heard -- on firmware before 7.1 its "
+            "receiver can lock up. At most every 30 min; 0 disables "
+            "(default: "
             "$TNCSTATION_TNC_RESET_MINUTES, or 10; minimum 5). Can also "
             "be changed from the dashboard."
         ),

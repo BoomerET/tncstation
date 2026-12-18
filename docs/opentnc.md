@@ -153,8 +153,8 @@ Tested on the station: it looks after itself.
   stop): it puts the OpenTNC back in KISS mode at startup and checks.
   If the OpenTNC won't go, the daemon stops with "OpenTNC didn't enter
   KISS mode" in its log (and systemd retries) instead of running deaf.
-- **Its receiver locks up:** seen on firmware 4.04, about an hour into a
-  KISS session -- no receive LEDs on signals the radio clearly hears,
+- **Its receiver locks up (firmware before 7.1):** seen on 4.04, about
+  an hour into a KISS session -- no receive LEDs on signals the radio clearly hears,
   while the heartbeat, CON (KISS mode) and transmit carry on. A power
   cycle or a firmware `RESTART` cures it, so after
   `TNCSTATION_TNC_RESET_MINUTES` (default 10) with nothing heard, the
@@ -165,6 +165,8 @@ Tested on the station: it looks after itself.
   few-second reset now and then. To turn it off or change the minutes,
   use "Automatic TNC reset" on the dashboard (until the daemon restarts)
   or set `TNCSTATION_TNC_RESET_MINUTES` in `.env` (0 = off) to keep it.
+  Firmware 7.1 and later fixed the lockup, so on current firmware you
+  can turn the reset off; it does no harm left on.
 - **It hears nothing and the packet log shows only your own beacons:**
   the OpenTNC is at `cmd:` rather than in KISS -- our frames come back
   as the command line's echo. Unplug and replug it, and please report
