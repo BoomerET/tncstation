@@ -10,7 +10,7 @@ in the folder.
 
 Each backup is a consistent snapshot taken while the daemon keeps
 running (SQLite's online backup API), checked for integrity, gzipped,
-and written as `kamxl-history-YYYYMMDD-HHMMSS.sqlite3.gz`. It appears
+and written as `tncstation-history-YYYYMMDD-HHMMSS.sqlite3.gz`. It appears
 under that name only once it's complete.
 
 The **Backups** line on the dashboard's Notifications & Backups card
@@ -32,15 +32,15 @@ example uses `\\192.168.7.246\KAM-XL` (`smb://192.168.7.246/KAM-XL`).
 
    ```
    sudo apt install cifs-utils
-   sudo mkdir -p /mnt/kamxl-backup
+   sudo mkdir -p /mnt/tncstation-backup
    ```
 
 2. Put the share's credentials in a file only root can read:
 
    ```
-   sudo mkdir -p /etc/kamxl
-   sudo install -m 600 -o root -g root /dev/null /etc/kamxl/smb-credentials
-   sudoedit /etc/kamxl/smb-credentials
+   sudo mkdir -p /etc/tncstation
+   sudo install -m 600 -o root -g root /dev/null /etc/tncstation/smb-credentials
+   sudoedit /etc/tncstation/smb-credentials
    ```
 
    with these lines (`domain` only if the server needs one):
@@ -56,7 +56,7 @@ example uses `\\192.168.7.246\KAM-XL` (`smb://192.168.7.246/KAM-XL`).
    `/etc/fstab` (one line), with that user for `uid` and `gid`:
 
    ```
-   //192.168.7.246/KAM-XL  /mnt/kamxl-backup  cifs  credentials=/etc/kamxl/smb-credentials,uid=dave,gid=dave,file_mode=0640,dir_mode=0750,iocharset=utf8,_netdev,nofail,x-systemd.automount,x-systemd.mount-timeout=30  0  0
+   //192.168.7.246/KAM-XL  /mnt/tncstation-backup  cifs  credentials=/etc/tncstation/smb-credentials,uid=dave,gid=dave,file_mode=0640,dir_mode=0750,iocharset=utf8,_netdev,nofail,x-systemd.automount,x-systemd.mount-timeout=30  0  0
    ```
 
    `x-systemd.automount` mounts the share the first time the folder is
@@ -67,8 +67,8 @@ example uses `\\192.168.7.246\KAM-XL` (`smb://192.168.7.246/KAM-XL`).
 
    ```
    sudo systemctl daemon-reload
-   ls /mnt/kamxl-backup
-   findmnt /mnt/kamxl-backup
+   ls /mnt/tncstation-backup
+   findmnt /mnt/tncstation-backup
    ```
 
    `findmnt` should show `//192.168.7.246/KAM-XL ... cifs`. If the
@@ -80,7 +80,7 @@ example uses `\\192.168.7.246\KAM-XL` (`smb://192.168.7.246/KAM-XL`).
 5. Point the daemon at it in `.env` and restart it:
 
    ```
-   TNCSTATION_BACKUP_DIR=/mnt/kamxl-backup
+   TNCSTATION_BACKUP_DIR=/mnt/tncstation-backup
    #TNCSTATION_BACKUP_KEEP=7
    #TNCSTATION_BACKUP_TIME=03:30
    ```
@@ -90,7 +90,7 @@ example uses `\\192.168.7.246\KAM-XL` (`smb://192.168.7.246/KAM-XL`).
 
 ### "Is the network share mounted?"
 
-If the share isn't mounted, `/mnt/kamxl-backup` is just an empty
+If the share isn't mounted, `/mnt/tncstation-backup` is just an empty
 folder on the laptop's own disk -- and a backup there would be lost
 along with the disk. So a backup is refused when the backup folder is
 on the same disk as the database. To back up to another folder on the
@@ -112,7 +112,7 @@ recognize, or for testing), set `TNCSTATION_BACKUP_ALLOW_SAME_DISK=1`.
    user:
 
    ```
-   gunzip -c /mnt/kamxl-backup/kamxl-history-20261018-033000.sqlite3.gz \
+   gunzip -c /mnt/tncstation-backup/tncstation-history-20261018-033000.sqlite3.gz \
      | sudo tee /var/lib/tncstation/reception.sqlite3 > /dev/null
    sudo chown dave:dave /var/lib/tncstation/reception.sqlite3
    ```

@@ -33,10 +33,11 @@ from typing import Any, Callable, Dict, List, Optional
 logger = logging.getLogger("tncstation_backup")
 logger.addHandler(logging.NullHandler())
 
-FILE_PREFIX = "kamxl-history-"
+FILE_PREFIX = "tncstation-history-"
+LEGACY_PREFIXES = ("kamxl-history-",)
 FILE_SUFFIX = ".sqlite3.gz"
 _FILE_RE = re.compile(
-    r"^" + re.escape(FILE_PREFIX) + r"(\d{8}-\d{6})" + re.escape(FILE_SUFFIX) + r"$"
+    r"^(?:" + "|".join(re.escape(p) for p in (FILE_PREFIX, *LEGACY_PREFIXES)) + r")(\d{8}-\d{6})" + re.escape(FILE_SUFFIX) + r"$"
 )
 _TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 

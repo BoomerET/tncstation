@@ -69,7 +69,7 @@ class BackupRunTests(BackupTestCase):
         result = self.manager().run()
         self.assertTrue(result["ok"], result)
         self.assertRegex(result["file"],
-                         r"^kamxl-history-\d{8}-\d{6}\.sqlite3\.gz$")
+                         r"^tncstation-history-\d{8}-\d{6}\.sqlite3\.gz$")
 
         restored = ReceptionHistory(self.restore(result["file"]))
         self.addCleanup(restored.close)
