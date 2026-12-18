@@ -32,7 +32,9 @@
 
   var current = null;   // the search being shown
   var lastId = null;    // id of the oldest packet shown (for paging)
+  var newestId = null;  // id of the newest packet shown (for auto-refresh)
   var shown = 0;
+  var loading = false;  // a search or "Load older" is in progress
 
   function escapeHtml(text) {
     var div = document.createElement("div");
@@ -171,12 +173,24 @@
     } catch (e) { /* harmless */ }
   }
 
+  function statusText(search, more) {
+    var period = fields.days.options[fields.days.selectedIndex].text;
+    return shown
+      ? "Showing " + shown + (more ? " most recent" : "") +
+        " packet" + (shown === 1 ? "" : "s") +
+        (search.days === "0" ? "" : " from the last " + period) + "."
+      : "No packets found" +
+        (search.days === "0" ? "." : " in the last " + period + ".");
+  }
+
   async function run(search, beforeId) {
     var paging = beforeId != null;
+    loading = true;
     if (!paging) {
       current = search;
       shown = 0;
       lastId = null;
+      newestId = null;
       resultsEl.innerHTML = "";
       summaryEl.hidden = true;
     }
@@ -203,23 +217,87 @@
       shown += result.packets.length;
       if (result.packets.length) {
         lastId = result.packets[result.packets.length - 1].id;
+        if (!paging) newestId = result.packets[0].id;
       }
       moreBtn.hidden = !result.more;
       moreBtn.disabled = false;
-
-      var period = fields.days.options[fields.days.selectedIndex].text;
-      statusEl.textContent = shown
-        ? "Showing " + shown + (result.more ? " most recent" : "") +
-          " packet" + (shown === 1 ? "" : "s") +
-          (search.days === "0" ? "" : " from the last " + period) + "."
-        : "No packets found" +
-          (search.days === "0" ? "." : " in the last " + period + ".");
+      statusEl.textContent = statusText(search, result.more);
     } catch (err) {
       statusEl.className = "err";
       statusEl.textContent = String(err.message || err);
       moreBtn.disabled = false;
+    } finally {
+      loading = false;
     }
   }
+
+  // Auto-refresh: fetch the newest page of the current search and add
+  // any packets newer than the top one shown, without reloading the page
+  // or losing "Load older" pages. Skipped while the tab is hidden.
+  var refreshing = false;
+  async function refresh() {
+    if (!current || loading || refreshing || document.hidden) return;
+    refreshing = true;
+    var search = current;
+    try {
+      var res = await fetch(authedUrl("/packets/search?" + queryString(search)));
+      var payload = await res.json();
+      if (!payload.ok || search !== current || loading) return;
+      var result = payload.result;
+      if (result.summary) {
+        summaryEl.innerHTML = summaryHtml(result.summary);
+        summaryEl.hidden = false;
+      }
+      var fresh = result.packets.filter(function (p) {
+        return newestId == null || p.id > newestId;
+      });
+      if (!fresh.length) return;
+      if (fresh.length === result.packets.length && result.more &&
+          newestId != null) {
+        run(search);  // more new packets than one page: start over
+        return;
+      }
+      resultsEl.insertAdjacentHTML("afterbegin", fresh.map(packetHtml).join(""));
+      newestId = fresh[0].id;
+      if (lastId == null) lastId = fresh[fresh.length - 1].id;
+      shown += fresh.length;
+      if (result.more && moreBtn.hidden) moreBtn.hidden = false;
+      if (statusEl.className !== "err") {
+        statusEl.textContent = statusText(search, !moreBtn.hidden);
+      }
+    } catch (err) {
+      /* try again next time */
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  var REFRESH_KEY = "tncstation.log.refresh";
+  var refreshSel = document.getElementById("refresh");
+  var refreshTimer = null;
+  try {
+    var saved = window.localStorage.getItem(REFRESH_KEY);
+    if (saved !== null && refreshSel.querySelector("option[value='" + saved + "']")) {
+      refreshSel.value = saved;
+    }
+  } catch (e) { /* default only */ }
+
+  function startRefresh() {
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = null;
+    var seconds = parseInt(refreshSel.value, 10) || 0;
+    if (seconds > 0) refreshTimer = setInterval(refresh, seconds * 1000);
+  }
+
+  refreshSel.addEventListener("change", function () {
+    try { window.localStorage.setItem(REFRESH_KEY, refreshSel.value); } catch (e) { /* per-visit only */ }
+    startRefresh();
+    refresh();
+  });
+
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && refreshTimer) refresh();
+  });
 
   form.addEventListener("submit", function (e) {
     e.preventDefault();
@@ -275,4 +353,5 @@
   initial = readForm();
   remember(initial, false);
   run(initial);
+  startRefresh();
 })();
