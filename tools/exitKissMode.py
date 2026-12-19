@@ -20,12 +20,19 @@ banner, e.g. (firmware 7.2):
 so a reply is recognized by the model name ("OpenTNC", "KAM"), never
 by a firmware version, or by a cmd: prompt.
 
-A TNC that wasn't in KISS -- usually because the daemon already took
-it out when it stopped -- just echoes the three bytes and keeps them
-as a command line. So after the exit the script sends a lone CR: a TNC
-in KISS ignores it, one at cmd: answers with a prompt (the OpenTNC
-first rejects the echoed bytes: "Unknown command: ..."), which also
-clears them. The echo tells the two cases apart.
+Which mode the TNC is in is decided by a cmd: prompt, never by whether
+the exit bytes come back as an echo (OpenTNC 8.4-alpha1 echoed them
+while leaving KISS, so an echo proves nothing):
+
+1. A lone CR first. A TNC in KISS ignores it; one at cmd: answers with
+   a prompt -- then it's already out of KISS and nothing is sent.
+2. Otherwise the KISS exit, then another lone CR. A cmd: prompt in
+   either reply means it has left KISS. (The OpenTNC may first reject
+   echoed exit bytes: "Unknown command: ..." -- harmless, and the CR
+   clears them.)
+
+Nothing else may have the port open while this runs: a running daemon
+would read part of the replies (and the script checks for that first).
 
 Note that on the KAM-XL this only fixes the *current* session. INTFACE
 is a saved parameter that controls what mode the TNC boots into -- if
@@ -64,6 +71,7 @@ BAUDRATE = 19200
 
 KISS_EXIT = bytes([0xC0, 0xFF, 0xC0])
 PROBE = b"\r"
+PROMPT = b"cmd:"
 
 # Collect the reply until the TNC has been quiet this long, or for at
 # most REPLY_MAX seconds: a sign-on banner is several lines, and the
@@ -89,20 +97,50 @@ def recognize(response: bytes) -> Optional[str]:
     return None
 
 
-def assess(response: bytes, probe: bytes) -> Tuple[Optional[str], bool]:
+def assess(before: bytes, response: bytes = b"", probe: bytes = b"") -> Tuple[Optional[str], str]:
     """
-    (model, was_in_kiss) from the reply to the KISS exit and the reply
-    to the CR probe sent after it.
+    (model, state) from the reply to the first CR (``before``), and, if
+    the exit was sent, the replies to it (``response``) and to the CR
+    after it (``probe``). state is:
 
-    A TNC that was already at cmd: (the daemon leaves KISS itself when it
-    stops) doesn't take C0 FF C0 as a KISS exit: it echoes the bytes back
-    and keeps them as a command line, which the probe's CR then submits
-    (the OpenTNC: "Unknown command: ...", then cmd:). One that really was
-    in KISS answers with its sign-on banner and doesn't echo.
+      "already"  at cmd: before anything was sent -- not in KISS
+      "left"     a cmd: prompt after the exit -- it left KISS
+      "unknown"  no prompt at all: still in KISS, or not answering
+
+    Decided by the cmd: prompt only. Whether the exit bytes were echoed
+    doesn't matter (firmware differs).
     """
-    model = recognize(response) or recognize(probe)
-    was_in_kiss = KISS_EXIT not in response
-    return model, was_in_kiss
+    model = recognize(before) or recognize(response) or recognize(probe)
+    if PROMPT in before.lower():
+        return model, "already"
+    if PROMPT in response.lower() or PROMPT in probe.lower():
+        return model, "left"
+    return model, "unknown"
+
+
+def other_users(port: str) -> list:
+    """PIDs and names of other processes that have ``port`` open (Linux;
+    only processes this user may look at)."""
+    import os
+    try:
+        target = os.path.realpath(port)
+    except OSError:
+        return []
+    found = []
+    me = os.getpid()
+    for pid in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if not pid.isdigit() or int(pid) == me:
+            continue
+        try:
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                if os.path.realpath(f"/proc/{pid}/fd/{fd}") == target:
+                    with open(f"/proc/{pid}/cmdline", "rb") as f:
+                        cmd = f.read().replace(b"\0", b" ").decode(errors="replace").strip()
+                    found.append((int(pid), cmd))
+                    break
+        except OSError:
+            continue
+    return found
 
 
 def read_reply(ser: "serial.Serial") -> bytes:
@@ -129,6 +167,15 @@ def show(label: str, data: bytes) -> None:
 
 
 def main():
+    busy = other_users(PORT)
+    if busy:
+        print(f"{PORT} is already open in another program:")
+        for pid, cmd in busy:
+            print(f"    {pid}  {cmd}")
+        print("Stop it first (e.g. sudo systemctl stop the tncstation "
+              "daemon) -- it would read part of the TNC's replies.")
+        sys.exit(1)
+
     print(f"Opening {PORT} at {BAUDRATE} baud...")
 
     try:
@@ -146,56 +193,54 @@ def main():
         sys.exit(1)
 
     time.sleep(0.1)
-
-    print("Sending KISS exit sequence (FEND, FF, FEND)...")
     ser.reset_input_buffer()
-    ser.write(KISS_EXIT)
-    ser.flush()
-    response = read_reply(ser)
 
-    # A lone CR: ignored by a TNC in KISS mode, answered with a cmd:
-    # prompt at command mode -- which also submits (and so clears) any
-    # echoed exit bytes left on the command line.
-    print("Sending a carriage return to check for a cmd: prompt...")
+    # 1. A lone CR: ignored in KISS, answered with cmd: at command mode.
+    print("Sending a carriage return to see whether it's at cmd: already...")
     ser.write(PROBE)
     ser.flush()
-    probe = read_reply(ser)
+    before = read_reply(ser)
+
+    response = probe = b""
+    if PROMPT not in before.lower():
+        # 2. No prompt, so presumably in KISS: send the exit, then a CR.
+        print("No cmd: prompt -- sending KISS exit sequence (FEND, FF, FEND)...")
+        ser.write(KISS_EXIT)
+        ser.flush()
+        response = read_reply(ser)
+        print("Sending a carriage return to check for a cmd: prompt...")
+        ser.write(PROBE)
+        ser.flush()
+        probe = read_reply(ser)
 
     ser.close()
 
-    show("KISS exit", response)
-    show("CR probe", probe)
+    show("First CR", before)
+    if response or probe or PROMPT not in before.lower():
+        show("KISS exit", response)
+        show("CR after the exit", probe)
 
-    model, was_in_kiss = assess(response, probe)
+    model, state = assess(before, response, probe)
+    who = "TNC" if model in (None, "TNC") else model
+    name = f"The {who}"
 
-    if model is None:
+    if state == "already":
         print(
-            "\nNo recognizable response. Either it's still stuck, or "
-            "it isn't talking at this baud rate -- worth trying a direct "
-            "terminal (screen/minicom) session next to see raw behavior."
+            f"\n{name} is already at its cmd: prompt -- it wasn't in KISS "
+            "mode (the daemon takes it out when it stops), so the exit "
+            "wasn't sent. Nothing to do."
         )
-    elif not was_in_kiss:
-        name = "TNC" if model == "TNC" else f"The {model}"
+    elif state == "unknown":
         print(
-            f"\n{name} is at its cmd: prompt -- and was already there: it "
-            "echoed the exit bytes back, which a TNC in KISS mode doesn't "
-            "do (the daemon takes it out of KISS when it stops). Nothing "
-            "to do.\nAny \"Unknown command\" above is just those echoed "
-            "bytes being rejected; the command line is clear now."
-        )
-    elif model == "OpenTNC":
-        print(
-            "\nLooks like it worked -- the OpenTNC left KISS mode and is "
-            "back at its cmd: prompt.\n"
-            "Nothing to undo for tncstation's own KISS entry (KISS NOW "
-            "isn't saved). If it ever starts up in KISS by itself, a "
-            "saved KISS ON is left over: type KISS at cmd: to check, and "
-            "KISS OFF to clear it."
+            "\nNo cmd: prompt, before or after the KISS exit. Either it's "
+            "still stuck, or it isn't talking at this baud rate -- unplug "
+            "and replug it (an OpenTNC comes up at cmd:), or try a direct "
+            "terminal (picocom/screen) session to see raw behavior."
         )
     elif model == "KAM-XL":
         print(
-            "\nLooks like it worked -- the KAM-XL responded with its "
-            "sign-on banner / command prompt.\n"
+            "\nIt worked -- the KAM-XL left KISS mode and is back at its "
+            "cmd: prompt.\n"
             "IMPORTANT: this only fixes the current session. To "
             "stop it from booting back into KISS mode next time, run "
             "learnKam.py or a quick script that does:\n"
@@ -205,16 +250,17 @@ def main():
             "the manual)."
         )
     else:
-        # Only cmd: prompts, nothing naming the TNC (seen from the
-        # OpenTNC too: b"\\\r\n\rcmd:\r\n\r\n\rcmd:").
         print(
-            "\nLooks like it worked -- the TNC left KISS mode and is back "
-            "at its cmd: prompt.\n"
-            "OpenTNC: nothing to undo (tncstation enters KISS with KISS "
-            "NOW, which isn't saved).\n"
-            "KAM-XL: this only fixes the current session; if INTFACE is "
-            "saved as KISS it boots back into KISS -- set INTFACE TERMINAL "
-            "and RESET (see learnKam.py)."
+            f"\nIt worked -- the {who} left KISS mode and is back at its cmd: prompt.\n"
+            "Any \"Unknown command\" above is just echoed exit bytes being "
+            "rejected; the command line is clear now.\n"
+            "OpenTNC: nothing to undo for tncstation's own KISS entry (KISS "
+            "NOW isn't saved). If it ever starts up in KISS by itself, a "
+            "saved KISS ON is left over: type KISS at cmd: to check, and "
+            "KISS OFF to clear it."
+            + ("" if model == "OpenTNC" else
+               "\nKAM-XL: if INTFACE is saved as KISS it boots back into "
+               "KISS -- set INTFACE TERMINAL and RESET (see learnKam.py).")
         )
 
 

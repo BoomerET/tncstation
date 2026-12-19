@@ -64,28 +64,37 @@ OPENTNC_REJECT = (
 
 
 class AssessTests(unittest.TestCase):
-    def test_opentnc_already_at_cmd(self):
-        self.assertEqual(tool.assess(ECHO, OPENTNC_REJECT), ("OpenTNC", False))
+    """Decided by a cmd: prompt only -- never by whether the exit echoed."""
 
-    def test_opentnc_left_kiss(self):
-        self.assertEqual(tool.assess(OPENTNC_BANNER, b"\r\ncmd:"),
-                         ("OpenTNC", True))
+    def test_already_at_cmd_before_anything_sent(self):
+        self.assertEqual(tool.assess(b"\r\ncmd:"), ("TNC", "already"))
 
-    def test_kam_xl_left_kiss(self):
-        self.assertEqual(tool.assess(b"[KAM-XL-1.0-HM$]\r\ncmd:", b"cmd:"),
-                         ("KAM-XL", True))
+    def test_opentnc_left_kiss_with_banner(self):
+        self.assertEqual(tool.assess(b"", OPENTNC_BANNER, b"\r\ncmd:"),
+                         ("OpenTNC", "left"))
 
-    def test_echo_and_bare_prompt(self):
-        self.assertEqual(tool.assess(ECHO, b"\r\ncmd:"), ("TNC", False))
+    def test_opentnc_8_4_left_kiss_but_echoed(self):
+        # N5BA's OpenTNC on 8.4-alpha1 (2026-12-18), CON LED white (KISS):
+        # the exit bytes came back as an echo and the CR after it got
+        # "Unknown command" -- the old echo test called that "already at
+        # cmd:". It had left KISS.
+        self.assertEqual(tool.assess(b"", ECHO, OPENTNC_REJECT),
+                         ("OpenTNC", "left"))
 
     def test_opentnc_left_kiss_with_only_prompts(self):
-        # Verbatim from Dave's OpenTNC (2026-11-19): leaving KISS it
-        # answered with prompts only -- no banner, no echo.
+        # Verbatim from Dave's OpenTNC (2026-11-19): prompts only.
         reply = b"\\\r\n\rcmd:\r\n\r\n\rcmd:"
-        self.assertEqual(tool.assess(reply, b"\r\ncmd:"), ("TNC", True))
+        self.assertEqual(tool.assess(b"", reply, b"\r\ncmd:"), ("TNC", "left"))
+
+    def test_kam_xl_left_kiss(self):
+        self.assertEqual(tool.assess(b"", b"[KAM-XL-1.0-HM$]\r\ncmd:", b"cmd:"),
+                         ("KAM-XL", "left"))
 
     def test_still_stuck(self):
-        self.assertEqual(tool.assess(b"", b""), (None, True))
+        self.assertEqual(tool.assess(b"", b"", b""), (None, "unknown"))
+
+    def test_echo_without_prompt_is_not_success(self):
+        self.assertEqual(tool.assess(b"", ECHO, b""), (None, "unknown"))
 
     def test_opentnc_reject_line_alone_is_recognized(self):
         self.assertEqual(tool.recognize(OPENTNC_REJECT), "OpenTNC")

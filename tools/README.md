@@ -21,7 +21,7 @@ open.
 | `whoami.py` | KAM-XL | Connects and prints MYCALL for both ports -- a quick "is it there?" |
 | `learnKam.py` | KAM-XL | Prints VERSION, MYCALL, HBAUD, MONITOR, PORT, then toggles MONITOR and restores it (a typed read/write check) |
 | `enterKissMode.py` | KAM-XL | Puts it in KISS mode for another KISS program (e.g. Pat). Saved in the KAM-XL -- see `exitKissMode.py` |
-| `exitKissMode.py` | KAM-XL, OpenTNC | Sends the KISS exit (C0 FF C0) to get a TNC out of KISS mode, e.g. after the daemon was killed while running it in KISS. The OpenTNC answers with its sign-on banner (recognized by name, any firmware version) and is back at `cmd:`. A CR sent afterwards confirms the `cmd:` prompt; a TNC that was already out of KISS (the daemon leaves it on stop) just echoes the bytes, and the script says so |
+| `exitKissMode.py` | KAM-XL, OpenTNC | Sends the KISS exit (C0 FF C0) to get a TNC out of KISS mode, e.g. after the daemon was killed while running it in KISS. Sends a lone CR first: a `cmd:` prompt means it's already out of KISS (the daemon leaves it on stop), and nothing more is sent. Otherwise it sends the exit and another CR, and a `cmd:` prompt confirms it left KISS -- echoed exit bytes (OpenTNC 8.4) don't matter. Stops if another program, such as the daemon, has the port open |
 | `opentnc_capture.py` | OpenTNC | Records what an OpenTNC prints (HELP, DISPLAY, replies, monitored packets) to a transcript, read-only. `--listen 600` to also record ten minutes of traffic; `--connect CALL` records connect banners and **transmits** (asks first) |
 
 ## Live tests (KAM-XL, over the air)
